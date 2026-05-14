@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SG Quest: Global Sync</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #0f172a; height: 100dvh; overflow: hidden; margin: 0; display: flex; align-items: center; justify-content: center; }
+        .game-card { height: 92vh; width: 100%; max-width: 420px; background: white; border-radius: 2.5rem; position: relative; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5); }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+        .fade-in { animation: fadeIn 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        
+        #toast {
+            position: absolute;
+            top: 5rem;
+            left: 50%;
+            transform: translateX(-50%) translateY(-10px);
+            width: 85%;
+            padding: 1rem;
+            border-radius: 1.25rem;
+            text-align: center;
+            font-weight: 800;
+            color: white;
+            opacity: 0;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            pointer-events: none;
+            z-index: 100;
+        }
+        #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+        .sync-badge { font-size: 8px; padding: 2px 6px; border-radius: 4px; font-weight: 800; }
+        .btn-active:active { transform: scale(0.96); }
+    </style>
+</head>
+<body>
+    <div class="game-card border-[6px] border-slate-800/5">
+        <div class="px-6 pt-8 pb-4 shrink-0 bg-white z-10">
+            <div class="flex justify-between items-center mb-4">
+                <div class="flex items-center space-x-2">
+                    <div id="sync-indicator" class="w-2 h-2 bg-slate-300 rounded-full"></div>
+                    <span id="sync-status" class="sync-badge bg-slate-100 text-slate-400">NOT SYNCED</span>
+                </div>
+                <div class="bg-slate-100 px-3 py-1 rounded-full text-[10px] font-bold text-slate-600">
+                    SCORE: <span id="live-score">0</span>
+                </div>
+            </div>
+            <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                <div id="progress-bar" class="h-full bg-red-500 transition-all duration-500" style="width: 0%"></div>
+            </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto px-6 pb-8 custom-scrollbar relative">
+            <div id="toast"></div>
+
+            <!-- Auth Screen -->
+            <div id="auth-screen" class="flex flex-col items-center justify-center h-full text-center space-y-6 fade-in">
+                <div class="text-7xl">🦁</div>
+                <h1 class="text-3xl font-black text-slate-800">SG Quest</h1>
+                <p class="text-sm text-slate-500 px-4">Enter your name to start. Your results will be sent to the master scoreboard.</p>
+                <div class="w-full space-y-4">
+                    <input type="text" id="user-name-input" placeholder="Your Full Name" class="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl text-sm font-bold outline-none focus:border-red-500 transition-all">
+                    <button onclick="startApp()" class="btn-active w-full py-4 bg-red-500 text-white rounded-2xl font-bold shadow-lg shadow-red-200">Start Quest</button>
+                    <button onclick="toggleAdmin()" class="text-[10px] font-black text-slate-300 uppercase tracking-widest">Teacher Settings</button>
+                </div>
+            </div>
+
+            <!-- Admin Setup (Hidden) -->
+            <div id="admin-screen" class="hidden flex flex-col justify-center h-full space-y-4 fade-in">
+                <h2 class="text-xl font-black">Teacher Setup</h2>
+                <p class="text-xs text-slate-500">Paste your Google Sheets Webhook URL below to aggregate scores from all phones.</p>
+                <input type="text" id="webhook-url-input" placeholder="https://script.google.com/..." class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-[10px]">
+                <div class="flex gap-2">
+                    <button onclick="saveWebhook()" class="flex-1 py-3 bg-slate-900 text-white rounded-xl text-xs font-bold">Save Settings</button>
+                    <button onclick="toggleAdmin()" class="flex-1 py-3 bg-slate-100 text-slate-500 rounded-xl text-xs font-bold">Back</button>
+                </div>
+            </div>
+
+            <!-- Start Screen -->
+            <div id="start-screen" class="hidden flex flex-col items-center justify-center h-full text-center space-y-6 fade-in">
+                <div class="text-6xl">✨</div>
+                <h2 id="welcome-msg" class="text-2xl font-black">Welcome!</h2>
+                <button onclick="beginGame()" class="btn-active w-full py-4 bg-red-500 text-white rounded-2xl font-bold">Begin Challenge</button>
+            </div>
+
+            <!-- Game Screen -->
+            <div id="game-screen" class="hidden space-y-6 fade-in pt-6">
+                <div class="bg-slate-50 p-6 rounded-[2rem] border-2 border-slate-100">
+                    <div id="q-icon" class="text-4xl mb-2 text-center">🏢</div>
+                    <h3 id="q-text" class="text-lg font-bold text-slate-800 leading-snug">...</h3>
+                </div>
+                <div id="options-container" class="space-y-3"></div>
+            </div>
+
+            <!-- End Screen -->
+            <div id="end-screen" class="hidden flex flex-col items-center justify-center h-full text-center space-y-6 fade-in">
+                <div class="text-6xl">🏆</div>
+                <h2 class="text-2xl font-black">Quest Finished!</h2>
+                <div id="final-score" class="text-5xl font-black text-red-500">0/5</div>
+                <p id="sync-notice" class="text-xs text-slate-400 font-bold uppercase">Syncing to Master Sheet...</p>
+                <button onclick="location.reload()" class="w-full py-4 bg-slate-100 text-slate-600 rounded-2xl font-bold">New Explorer</button>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        let playerName = "";
+        let score = 0;
+        let currentIdx = 0;
+        
+        /* 
+           PASTE YOUR URL BELOW! 
+           It should look like "https://script.google.com/macros/s/XXXXX/exec"
+        */
+        let webhookUrl = "https://script.google.com/macros/s/AKfycbxzHTLlco_GZjgvCBXDJfCSPgmPwrfrfoKealGbeCvatfT3qiaPMk2I5H16PSQDbhiJ/exec"; 
+        
+        // Try to load saved URL if it exists
+        const savedUrl = localStorage.getItem('sg_quest_webhook');
+        if (savedUrl) webhookUrl = savedUrl;
+
+        const deviceId = Math.random().toString(36).substr(2, 9);
+
+        const questions = [
+            { q: "The Flower Dome and Cloud Forest are located inside which attraction?", a: "Gardens by the Bay", options: ["Jewel Changi", "Gardens by the Bay", "Sentosa", "Fort Canning"], icon: "🌸" },
+            { q: "What is the name of the boat-shaped structure on top of the three Marina Bay Sands towers?", a: "Sands SkyPark", options: ["Ocean Deck", "Sands SkyPark", "The Lookout", "Marina Roof"], icon: "🚢" },
+            { q: "The ArtScience Museum building was designed to look like?", a: "A Lotus Flower", options: ["A Lotus Flower", "A Human Hand", "A Satellite Dish", "An Open Book"], icon: "🎨" },
+            { q: "The Merlion statue is a symbol of Singapore and spouts water into?", a: "Marina Bay", options: ["Singapore River", "The Sea", "Marina Bay", "Kallang Basin"], icon: "🦁" },
+            { q: "What is the Famous Landmark located in Suntec City?", a: "Fountain of Wealth", options: ["Merlion Park", "Fountain of Wealth", "Esplanade", "Helix Bridge"], icon: "⛲" }
+        ];
+
+        function startApp() {
+            const input = document.getElementById('user-name-input');
+            if(!input.value.trim()) { showToast("Please enter your name", "#ef4444"); return; }
+            playerName = input.value.trim();
+            showScreen('start-screen');
+            document.getElementById('welcome-msg').innerText = `Ready, ${playerName}?`;
+            updateSyncStatus();
+        }
+
+        function beginGame() {
+            showScreen('game-screen');
+            renderQ();
+        }
+
+        function renderQ() {
+            const q = questions[currentIdx];
+            document.getElementById('q-icon').innerText = q.icon;
+            document.getElementById('q-text').innerText = q.q;
+            document.getElementById('progress-bar').style.width = `${(currentIdx/questions.length)*100}%`;
+            
+            const container = document.getElementById('options-container');
+            container.innerHTML = '';
+            q.options.forEach(opt => {
+                const b = document.createElement('button');
+                b.className = "btn-active w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl text-left text-sm font-bold text-slate-700 transition-all";
+                b.innerText = opt;
+                b.onclick = () => handleAns(opt, b);
+                container.appendChild(b);
+            });
+        }
+
+        function handleAns(choice, btn) {
+            const correct = choice === questions[currentIdx].a;
+            const btns = document.getElementById('options-container').querySelectorAll('button');
+            btns.forEach(b => b.disabled = true);
+
+            if(correct) {
+                score++;
+                btn.classList.add('border-emerald-500', 'bg-emerald-50', 'text-emerald-700');
+                showToast("Splendid! 🇸🇬", "#10b981");
+            } else {
+                btn.classList.add('border-red-500', 'bg-red-50', 'text-red-700');
+            }
+
+            document.getElementById('live-score').innerText = score;
+            setTimeout(() => {
+                currentIdx++;
+                if(currentIdx < questions.length) renderQ();
+                else finishGame();
+            }, 1000);
+        }
+
+        async function finishGame() {
+            showScreen('end-screen');
+            document.getElementById('final-score').innerText = `${score}/${questions.length}`;
+            document.getElementById('progress-bar').style.width = `100%`;
+            
+            // This sends the data to your Google Sheet automatically
+            if(webhookUrl && webhookUrl.startsWith("http")) {
+                try {
+                    const response = await fetch(webhookUrl, {
+                        method: 'POST',
+                        mode: 'no-cors', 
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ 
+                            name: playerName, 
+                            score: score, 
+                            deviceId: deviceId,
+                            timestamp: new Date().toISOString()
+                        })
+                    });
+                    document.getElementById('sync-notice').innerText = "✅ Result Tabulated Globally";
+                    document.getElementById('sync-notice').classList.replace('text-slate-400', 'text-emerald-500');
+                } catch(e) {
+                    console.error("Sync Error:", e);
+                    document.getElementById('sync-notice').innerText = "❌ Sync Failed (Network)";
+                }
+            } else {
+                document.getElementById('sync-notice').innerText = "⚠️ Not Synced (No Master URL)";
+            }
+        }
+
+        function showScreen(id) {
+            ['auth-screen', 'admin-screen', 'start-screen', 'game-screen', 'end-screen'].forEach(s => {
+                document.getElementById(s).classList.add('hidden');
+            });
+            document.getElementById(id).classList.remove('hidden');
+        }
+
+        function showToast(msg, color) {
+            const t = document.getElementById('toast');
+            t.innerText = msg;
+            t.style.backgroundColor = color;
+            t.classList.add('show');
+            setTimeout(() => t.classList.remove('show'), 2000);
+        }
+
+        function toggleAdmin() {
+            const admin = document.getElementById('admin-screen');
+            if(admin.classList.contains('hidden')) {
+                showScreen('admin-screen');
+                document.getElementById('webhook-url-input').value = webhookUrl;
+            } else {
+                showScreen('auth-screen');
+            }
+        }
+
+        function saveWebhook() {
+            const val = document.getElementById('webhook-url-input').value.trim();
+            webhookUrl = val;
+            localStorage.setItem('sg_quest_webhook', val);
+            showToast("Settings Saved", "#0f172a");
+            updateSyncStatus();
+            toggleAdmin();
+        }
+
+        function updateSyncStatus() {
+            const dot = document.getElementById('sync-indicator');
+            const txt = document.getElementById('sync-status');
+            if(webhookUrl && webhookUrl.startsWith("http")) {
+                dot.className = "w-2 h-2 bg-emerald-500 rounded-full animate-pulse";
+                txt.innerText = "GLOBAL SYNC READY";
+                txt.className = "sync-badge bg-emerald-100 text-emerald-600";
+            } else {
+                dot.className = "w-2 h-2 bg-slate-300 rounded-full";
+                txt.innerText = "LOCAL MODE ONLY";
+                txt.className = "sync-badge bg-slate-100 text-slate-400";
+            }
+        }
+
+        // Initialize sync status on load
+        window.onload = updateSyncStatus;
+    </script>
+</body>
+</html>
